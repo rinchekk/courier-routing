@@ -21,6 +21,34 @@ struct Point {
 using Route = vector<Point>;
 constexpr Point depot{0, 0};
 
+int distance(Point a, Point b);
+bool by_coordinates(Point a, Point b);
+Route nearest_first(Route remaining);
+array<Route, 3> build_routes(const Route& addresses);
+int route_length(const Route& route, bool print_legs = false);
+Route generate_addresses(int count, mt19937& generator);
+void run_experiments(mt19937& generator);
+void print_route(const char* name, const Route& route);
+
+int main() {
+#ifdef _WIN32
+    SetConsoleOutputCP(CP_UTF8);
+#endif
+    cout << "Контрольный пример на трёх адресах\n";
+    const Route addresses{{4, 1}, {0, 5}, {1, 2}};
+    const auto routes = build_routes(addresses);
+    print_route("Исходный порядок", routes[0]);
+    print_route("Ближайший адрес", routes[1]);
+    print_route("Сортировка по X, Y", routes[2]);
+
+    // Фиксированное начальное значение позволяет повторить опыты в этой сборке.
+    constexpr unsigned int seed = 207;
+    mt19937 generator(seed);
+    cout << "\nНачальное значение генератора: " << seed << '\n';
+    run_experiments(generator);
+    return 0;
+}
+
 // Расстояние вдоль улиц: сумма изменений двух координат.
 int distance(Point a, Point b) {
     return abs(a.x - b.x) + abs(a.y - b.y);
@@ -36,11 +64,15 @@ Route nearest_first(Route remaining) {
     Point current = depot;
 
     while (!remaining.empty()) {
-        auto nearest = min_element(
-            remaining.begin(), remaining.end(), [current](Point a, Point b) {
-                return make_tuple(distance(current, a), a.x, a.y)
-                     < make_tuple(distance(current, b), b.x, b.y);
-            });
+        auto nearest = remaining.begin();
+        int minimum = distance(current, *nearest);
+        for (auto candidate = nearest + 1; candidate != remaining.end(); ++candidate) {
+            const int d = distance(current, *candidate);
+            if (d < minimum || (d == minimum && by_coordinates(*candidate, *nearest))) {
+                nearest = candidate;
+                minimum = d;
+            }
+        }
         current = *nearest;
         route.push_back(current);
         remaining.erase(nearest);
@@ -48,15 +80,29 @@ Route nearest_first(Route remaining) {
     return route;
 }
 
-int route_length(const Route& route) {
+array<Route, 3> build_routes(const Route& addresses) {
+    Route sorted = addresses;
+    sort(sorted.begin(), sorted.end(), by_coordinates);
+    return {addresses, nearest_first(addresses), sorted};
+}
+
+int route_length(const Route& route, bool print_legs) {
     Point current = depot;
     int length = 0;
     for (Point next : route) {
-        length += distance(current, next);
+        const int leg = distance(current, next);
+        if (print_legs) {
+            cout << " --" << leg << "--> (" << next.x << ", " << next.y << ')';
+        }
+        length += leg;
         current = next;
     }
     // После последнего адреса курьер возвращается на склад.
-    return length + distance(current, depot);
+    const int back = distance(current, depot);
+    if (print_legs) {
+        cout << " --" << back << "--> (0, 0)";
+    }
+    return length + back;
 }
 
 Route generate_addresses(int count, mt19937& generator) {
@@ -92,12 +138,11 @@ void run_experiments(mt19937& generator) {
         for (int experiment = 0; experiment < experiments; ++experiment) {
             // Все три способа используют один и тот же набор адресов.
             const Route addresses = generate_addresses(count, generator);
-            Route sorted = addresses;
-            sort(sorted.begin(), sorted.end(), by_coordinates);
+            const auto routes = build_routes(addresses);
             const array<int, 3> lengths{
-                route_length(addresses),
-                route_length(nearest_first(addresses)),
-                route_length(sorted)
+                route_length(routes[0]),
+                route_length(routes[1]),
+                route_length(routes[2])
             };
             const int shortest = *min_element(lengths.begin(), lengths.end());
             for (size_t method = 0; method < lengths.size(); ++method) {
@@ -123,38 +168,6 @@ void run_experiments(mt19937& generator) {
 
 void print_route(const char* name, const Route& route) {
     cout << name << ": (0, 0)";
-    Point current = depot;
-    int length = 0;
-
-    for (Point next : route) {
-        int leg = distance(current, next);
-        cout << " --" << leg << "--> (" << next.x << ", " << next.y << ')';
-        length += leg;
-        current = next;
-    }
-
-    int back = distance(current, depot);
-    cout << " --" << back << "--> (0, 0) | Длина: " << length + back << '\n';
+    const int length = route_length(route, true);
+    cout << " | Длина: " << length << '\n';
 }
-
-int main() {
-#ifdef _WIN32
-    SetConsoleOutputCP(CP_UTF8);
-#endif
-    cout << "Контрольный пример на трёх адресах\n";
-    const Route addresses{{4, 1}, {0, 5}, {1, 2}};
-    Route sorted = addresses;
-    sort(sorted.begin(), sorted.end(), by_coordinates);
-
-    print_route("Исходный порядок", addresses);
-    print_route("Ближайший адрес", nearest_first(addresses));
-    print_route("Сортировка по X, Y", sorted);
-
-    // Фиксированное начальное значение позволяет повторить опыты в этой сборке.
-    constexpr unsigned int seed = 207;
-    mt19937 generator(seed);
-    cout << "\nНачальное значение генератора: " << seed << '\n';
-    run_experiments(generator);
-    return 0;
-}
-
